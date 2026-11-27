@@ -1,0 +1,41 @@
+name: Daily KSA & GCC Job Hunter
+
+on:
+  schedule:
+    # Runs every day at 09:15 AM Saudi Arabia time (06:15 UTC)
+    - cron: '15 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies and Chromium
+        run: |
+          pip install playwright pandas openpyxl requests
+          playwright install chromium
+
+      - name: Run Job Hunter
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python job_hunter_strict.py
+
+      - name: Save updated Excel tracker to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add GCC_Pharma_CRO_Jobs.xlsx
+          git commit -m "Update GCC job listings" || exit 0
+          git push
