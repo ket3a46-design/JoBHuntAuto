@@ -16,9 +16,9 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 # ==========================================
-# 2. STRICT JOB SEARCH CONFIGURATION (KSA & GCC)
+# 2. SAUDI-ONLY JOB SEARCH CONFIGURATION
 # ==========================================
-EXCEL_FILE = Path("GCC_Pharma_CRO_Jobs.xlsx")
+EXCEL_FILE = Path("KSA_Pharma_CRO_Jobs.xlsx")
 
 SEARCH_QUERIES = [
     "Clinical Research Coordinator",
@@ -65,8 +65,8 @@ INCLUDE_PHRASES = [
     "biomedical scientist",
 ]
 
-# Additional hospital research/pharmacy titles accepted specifically on KFSHRC
-KFSHRC_EXTRA_PHRASES = [
+# Additional hospital/research-center titles accepted on Saudi research institutions
+RESEARCH_INSTITUTION_EXTRA_PHRASES = [
     "research coordinator",
     "research associate",
     "research assistant",
@@ -77,6 +77,18 @@ KFSHRC_EXTRA_PHRASES = [
 ]
 
 INCLUDE_ACRONYMS = ["crc", "cra", "cta", "msl", "icra", "scra"]
+
+APPLY_BUTTON_LABELS = {
+    "apply",
+    "apply now",
+    "apply here",
+    "apply online",
+    "apply for this job",
+    "apply for job",
+    "view details",
+    "job details",
+    "view job",
+}
 
 CATEGORY_TITLE_BLACKLIST = {
     "clinical research",
@@ -94,6 +106,7 @@ CATEGORY_TITLE_BLACKLIST = {
     "job opportunities",
     "careers",
     "apply now",
+    "apply",
     "read more",
     "view details",
 }
@@ -146,7 +159,30 @@ EXCLUDE_KEYWORDS = [
     "electrician",
 ]
 
-NON_GCC_BLOCKLIST = [
+# Strict Saudi-only enforcement: block UAE/GCC neighbors and all non-Saudi countries
+NON_KSA_BLOCKLIST = [
+    "united arab emirates",
+    "uae",
+    "dubai",
+    "abu dhabi",
+    "sharjah",
+    "ajman",
+    "qatar",
+    "doha",
+    "kuwait",
+    "bahrain",
+    "manama",
+    "oman",
+    "muscat",
+    "egypt",
+    "cairo",
+    "giza",
+    "jordan",
+    "amman",
+    "lebanon",
+    "beirut",
+    "tunisia",
+    "tunis",
     "france",
     "paris",
     "lyon",
@@ -177,6 +213,35 @@ NON_GCC_BLOCKLIST = [
     "ireland",
 ]
 
+KSA_LOCATION_TERMS = [
+    "saudi arabia",
+    "saudi",
+    "ksa",
+    "riyadh",
+    "jeddah",
+    "dammam",
+    "khobar",
+    "al khobar",
+    "dhahran",
+    "jubail",
+    "madinah",
+    "medina",
+    "makkah",
+    "mecca",
+    "taif",
+    "tabuk",
+    "abha",
+    "khamis mushait",
+    "qassim",
+    "buraidah",
+    "hail",
+    "jazan",
+    "jizan",
+    "najran",
+    "yanbu",
+    "neom",
+]
+
 BAD_URL_SEGMENTS = [
     "/about-us",
     "/about/",
@@ -202,52 +267,48 @@ BAD_URL_SEGMENTS = [
     "/news",
 ]
 
+# ==========================================
+# DIRECT PORTALS: SAUDI RESEARCH CENTERS, GLOBAL & LOCAL CROs, PHARMA
+# ==========================================
 DIRECT_PORTALS = [
+    # --- Saudi Medical Research Centers & Academic Hospitals ---
     {
         "company": "KFSHRC (Riyadh)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=riyadh",
         "default_location": "Riyadh, Saudi Arabia",
-        "is_kfshrc": True,
+        "is_research_inst": True,
     },
     {
         "company": "KFSHRC (Jeddah)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=Jeddah",
         "default_location": "Jeddah, Saudi Arabia",
-        "is_kfshrc": True,
+        "is_research_inst": True,
     },
     {
         "company": "KFSHRC (Madinah)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=madinah",
         "default_location": "Madinah, Saudi Arabia",
-        "is_kfshrc": True,
+        "is_research_inst": True,
     },
     {
-        "company": "Thermo Fisher / PPD (KSA)",
-        "url": "https://jobs.thermofisher.com/global/en/search-results?keywords=clinical&location=Saudi%20Arabia",
-        "default_location": "Saudi Arabia",
+        "company": "KAIMRC / MNGHA (Saudi Arabia)",
+        "url": "https://careers.mngha.med.sa/en/saudi-arabia/jobs/",
+        "default_location": "Riyadh, Saudi Arabia",
+        "is_research_inst": True,
     },
-    {
-        "company": "Thermo Fisher / PPD (UAE)",
-        "url": "https://jobs.thermofisher.com/global/en/search-results?keywords=clinical&location=United%20Arab%20Emirates",
-        "default_location": "United Arab Emirates",
-    },
-    {
-        "company": "GSK",
-        "url": "https://jobs.gsk.com/en-gb/jobs?keywords=clinical%20OR%20medical%20OR%20regulatory&location=Saudi%20Arabia",
-        "default_location": "Saudi Arabia",
-    },
-    {
-        "company": "AstraZeneca",
-        "url": "https://careers.astrazeneca.com/search-jobs/Saudi%20Arabia/7684/2/102358/25/45/50/2",
-        "default_location": "Saudi Arabia",
-    },
+    # --- Global CROs Operating in Saudi Arabia ---
     {
         "company": "IQVIA (CRO)",
         "url": "https://jobs.iqvia.com/en/search-jobs/Saudi%20Arabia/24443/2/102358/25/45/50/2",
         "default_location": "Saudi Arabia",
     },
     {
-        "company": "ICON (CRO)",
+        "company": "Thermo Fisher / PPD (CRO)",
+        "url": "https://jobs.thermofisher.com/global/en/search-results?keywords=clinical&location=Saudi%20Arabia",
+        "default_location": "Saudi Arabia",
+    },
+    {
+        "company": "ICON plc (CRO)",
         "url": "https://careers.iconplc.com/jobs?location=Saudi%20Arabia",
         "default_location": "Saudi Arabia",
     },
@@ -259,6 +320,58 @@ DIRECT_PORTALS = [
     {
         "company": "Syneos Health (CRO)",
         "url": "https://www.syneoshealth.com/careers?location=Saudi+Arabia",
+        "default_location": "Saudi Arabia",
+    },
+    {
+        "company": "Fortrea (CRO)",
+        "url": "https://careers.fortrea.com/us/en/search-results?keywords=Saudi%20Arabia",
+        "default_location": "Saudi Arabia",
+    },
+    {
+        "company": "Medpace (CRO)",
+        "url": "https://careers.medpace.com/jobs?location=Saudi%20Arabia",
+        "default_location": "Saudi Arabia",
+    },
+    {
+        "company": "PSI CRO",
+        "url": "https://psi-cro.com/careers-filter/",
+        "default_location": "Saudi Arabia",
+        "require_explicit_ksa": True,
+    },
+    # --- Saudi & Regional CROs ---
+    {
+        "company": "ArabMed CRO (Riyadh)",
+        "url": "https://arabmedcro.com/",
+        "default_location": "Riyadh, Saudi Arabia",
+        "is_research_inst": True,
+    },
+    {
+        "company": "Takhassusi Bio-Medical CRO (TBM-CRO)",
+        "url": "https://www.kfshi.com.sa/en-sa/CRO",
+        "default_location": "Riyadh, Saudi Arabia",
+        "is_research_inst": True,
+    },
+    {
+        "company": "Sala CRO (Riyadh)",
+        "url": "https://sala-cro.sa/",
+        "default_location": "Riyadh, Saudi Arabia",
+        "is_research_inst": True,
+    },
+    {
+        "company": "Evidance CRO (Saudi Arabia)",
+        "url": "https://evidance.org.sa/",
+        "default_location": "Saudi Arabia",
+        "is_research_inst": True,
+    },
+    # --- Major Biopharma in Saudi Arabia ---
+    {
+        "company": "GSK",
+        "url": "https://jobs.gsk.com/en-gb/jobs?keywords=clinical%20OR%20medical%20OR%20regulatory&location=Saudi%20Arabia",
+        "default_location": "Saudi Arabia",
+    },
+    {
+        "company": "AstraZeneca",
+        "url": "https://careers.astrazeneca.com/search-jobs/Saudi%20Arabia/7684/2/102358/25/45/50/2",
         "default_location": "Saudi Arabia",
     },
     {
@@ -280,9 +393,9 @@ DIRECT_PORTALS = [
 
 
 # ==========================================
-# 3. STRICT URL, TITLE & LOCATION FILTERS
+# 3. STRICT SAUDI-ONLY URL, TITLE & LOCATION FILTERS
 # ==========================================
-def is_actual_job_url(href: str, portal_url: str, is_kfshrc: bool = False) -> bool:
+def is_actual_job_url(href: str, portal_url: str, is_research_inst: bool = False) -> bool:
     if not href:
         return False
     low = href.lower().split("#")[0].rstrip("/")
@@ -298,8 +411,7 @@ def is_actual_job_url(href: str, portal_url: str, is_kfshrc: bool = False) -> bo
     path = parsed.path.rstrip("/")
     query = parsed.query
 
-    # Special handling for KFSHRC career portal URLs
-    if is_kfshrc or "kfshrc.edu.sa" in low:
+    if "kfshrc.edu.sa" in low:
         if path.endswith("/careers") or path.endswith("/jobs-listing"):
             return False
         if "/careers/" in path:
@@ -313,7 +425,7 @@ def is_actual_job_url(href: str, portal_url: str, is_kfshrc: bool = False) -> bo
 
     has_job_segment = bool(
         re.search(
-            r"/(job|jobs|position|positions|requisition|opening|openings|vacancy|vacancies|job-detail|job-details|career-detail)/[^/]+",
+            r"/(job|jobs|position|positions|requisition|opening|openings|vacancy|vacancies|job-detail|job-details|career-detail|careers)/[^/]+",
             path,
         )
     )
@@ -322,7 +434,7 @@ def is_actual_job_url(href: str, portal_url: str, is_kfshrc: bool = False) -> bo
     return has_job_segment or has_req_id
 
 
-def is_relevant_title(title: str, is_kfshrc: bool = False) -> bool:
+def is_relevant_title(title: str, is_research_inst: bool = False) -> bool:
     t = re.sub(r"\s+", " ", title).strip()
     low = t.lower()
 
@@ -335,19 +447,56 @@ def is_relevant_title(title: str, is_kfshrc: bool = False) -> bool:
     if any(bad in low for bad in EXCLUDE_KEYWORDS):
         return False
 
-    phrases = INCLUDE_PHRASES + (KFSHRC_EXTRA_PHRASES if is_kfshrc else [])
+    phrases = INCLUDE_PHRASES + (RESEARCH_INSTITUTION_EXTRA_PHRASES if is_research_inst else [])
     phrase_match = any(phrase in low for phrase in phrases)
     acronym_match = any(re.search(rf"\b{acr}\b", low) for acr in INCLUDE_ACRONYMS)
 
     return phrase_match or acronym_match
 
 
-def is_not_foreign_location(location_text: str, extra_context: str = "") -> bool:
+def is_saudi_only_location(
+    location_text: str, extra_context: str = "", require_explicit_ksa: bool = False
+) -> bool:
+    """Reject any non-Saudi country/city; optionally require an explicit Saudi city/country keyword."""
     combined = f" {location_text} {extra_context} ".lower()
-    for blocked in NON_GCC_BLOCKLIST:
+    for blocked in NON_KSA_BLOCKLIST:
         if re.search(rf"\b{re.escape(blocked)}\b", combined):
             return False
+
+    if require_explicit_ksa:
+        return any(re.search(rf"\b{re.escape(ksa)}\b", combined) for ksa in KSA_LOCATION_TERMS)
+
     return True
+
+
+def detect_ksa_city(text: str, default_loc: str) -> str:
+    for term in [
+        "Riyadh",
+        "Jeddah",
+        "Dammam",
+        "Al Khobar",
+        "Khobar",
+        "Dhahran",
+        "Jubail",
+        "Madinah",
+        "Medina",
+        "Makkah",
+        "Mecca",
+        "Taif",
+        "Tabuk",
+        "Abha",
+        "Qassim",
+        "Buraidah",
+        "Hail",
+        "Jazan",
+        "Najran",
+        "Yanbu",
+        "NEOM",
+        "Saudi Arabia",
+    ]:
+        if re.search(rf"\b{re.escape(term.lower())}\b", text.lower()):
+            return term
+    return default_loc
 
 
 def send_telegram_alert(new_jobs: list[dict]):
@@ -360,7 +509,7 @@ def send_telegram_alert(new_jobs: list[dict]):
     api_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     today = datetime.now().strftime("%Y-%m-%d")
 
-    header = f"<b>KSA & GCC Pharma/CRO Job Alert ({today})</b>\nFound <b>{len(new_jobs)}</b> new matching roles:\n\n"
+    header = f"<b>Saudi Arabia Pharma & CRO Job Alert ({today})</b>\nFound <b>{len(new_jobs)}</b> new matching roles:\n\n"
     chunks = []
     current_msg = header
 
@@ -431,20 +580,20 @@ def save_and_notify(new_records: list[dict]):
             unique_new.append(rec)
 
     if not unique_new:
-        print("\n[INFO] Scan complete. No brand-new GCC postings found today.")
+        print("\n[INFO] Scan complete. No brand-new Saudi Arabia postings found today.")
         return
 
     df_new = pd.DataFrame(unique_new)
     df_combined = pd.concat([df_new, df_existing], ignore_index=True)
 
     with pd.ExcelWriter(EXCEL_FILE, engine="openpyxl") as writer:
-        df_combined.to_excel(writer, index=False, sheet_name="GCC Target Jobs")
-        ws = writer.sheets["GCC Target Jobs"]
+        df_combined.to_excel(writer, index=False, sheet_name="KSA Target Jobs")
+        ws = writer.sheets["KSA Target Jobs"]
         widths = {
             "A": 14,
             "B": 12,
             "C": 18,
-            "D": 24,
+            "D": 26,
             "E": 45,
             "F": 24,
             "G": 55,
@@ -452,65 +601,64 @@ def save_and_notify(new_records: list[dict]):
         for col, width in widths.items():
             ws.column_dimensions[col].width = width
 
-    print(f"\n[SUCCESS] Added {len(unique_new)} NEW KSA/GCC jobs to {EXCEL_FILE.resolve()}")
+    print(f"\n[SUCCESS] Added {len(unique_new)} NEW Saudi Arabia jobs to {EXCEL_FILE.resolve()}")
     send_telegram_alert(unique_new)
 
 
 # ==========================================
-# 4. SCRAPER ENGINES
+# 4. SAUDI-ONLY SCRAPER ENGINES
 # ==========================================
-async def scrape_linkedin(page) -> list[dict]:
+async def scrape_linkedin_ksa(page) -> list[dict]:
     results = []
-    print("[1/4] Scanning LinkedIn Jobs (Saudi Arabia & UAE)...")
-    for loc_query in ["Saudi Arabia", "United Arab Emirates"]:
-        for query in SEARCH_QUERIES:
-            url = f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(query)}&location={quote_plus(loc_query)}&f_TPR=r604800"
-            try:
-                await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                await page.wait_for_timeout(2500)
-                cards = await page.query_selector_all("div.base-card")
-                for card in cards[:15]:
-                    title_el = await card.query_selector("h3.base-search-card__title")
-                    comp_el = await card.query_selector("h4.base-search-card__subtitle")
-                    loc_el = await card.query_selector("span.job-search-card__location")
-                    link_el = await card.query_selector("a.base-card__full-link")
+    print("[1/5] Scanning LinkedIn Jobs (Saudi Arabia Only)...")
+    for query in SEARCH_QUERIES:
+        url = f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(query)}&location=Saudi%20Arabia&f_TPR=r604800"
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            await page.wait_for_timeout(2500)
+            cards = await page.query_selector_all("div.base-card")
+            for card in cards[:15]:
+                title_el = await card.query_selector("h3.base-search-card__title")
+                comp_el = await card.query_selector("h4.base-search-card__subtitle")
+                loc_el = await card.query_selector("span.job-search-card__location")
+                link_el = await card.query_selector("a.base-card__full-link")
 
-                    if title_el and link_el:
-                        title = (await title_el.inner_text()).strip()
-                        company = (
-                            (await comp_el.inner_text()).strip()
-                            if comp_el
-                            else "LinkedIn Listing"
-                        )
-                        loc = (
-                            (await loc_el.inner_text()).strip()
-                            if loc_el
-                            else loc_query
-                        )
-                        link = (await link_el.get_attribute("href") or "").split("?")[0]
+                if title_el and link_el:
+                    title = (await title_el.inner_text()).strip()
+                    company = (
+                        (await comp_el.inner_text()).strip()
+                        if comp_el
+                        else "LinkedIn Listing"
+                    )
+                    loc = (
+                        (await loc_el.inner_text()).strip()
+                        if loc_el
+                        else "Saudi Arabia"
+                    )
+                    link = (await link_el.get_attribute("href") or "").split("?")[0]
 
-                        if (
-                            is_relevant_title(title)
-                            and is_not_foreign_location(loc, title)
-                            and link
-                        ):
-                            results.append({
-                                "Date Found": datetime.now().strftime("%Y-%m-%d"),
-                                "Status": "New",
-                                "Source": "LinkedIn",
-                                "Company": company,
-                                "Job Title": title,
-                                "Location": loc,
-                                "Apply Link": link,
-                            })
-            except Exception as e:
-                print(f"   -> LinkedIn '{query}' ({loc_query}) skipped ({e})")
+                    if (
+                        is_relevant_title(title)
+                        and is_saudi_only_location(loc, title, require_explicit_ksa=True)
+                        and link
+                    ):
+                        results.append({
+                            "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                            "Status": "New",
+                            "Source": "LinkedIn KSA",
+                            "Company": company,
+                            "Job Title": title,
+                            "Location": loc,
+                            "Apply Link": link,
+                        })
+        except Exception as e:
+            print(f"   -> LinkedIn '{query}' skipped ({e})")
     return results
 
 
 async def scrape_indeed_ksa(page) -> list[dict]:
     results = []
-    print("[2/4] Scanning Indeed Saudi Arabia (sa.indeed.com)...")
+    print("[2/5] Scanning Indeed Saudi Arabia (sa.indeed.com)...")
     for query in SEARCH_QUERIES[:6]:
         url = f"https://sa.indeed.com/jobs?q={quote_plus(query)}&l=Saudi+Arabia&fromage=7"
         try:
@@ -527,7 +675,7 @@ async def scrape_indeed_ksa(page) -> list[dict]:
                 )
                 if (
                     is_relevant_title(title)
-                    and is_not_foreign_location(title)
+                    and is_saudi_only_location("Saudi Arabia", title)
                     and full_link
                 ):
                     results.append({
@@ -544,9 +692,9 @@ async def scrape_indeed_ksa(page) -> list[dict]:
     return results
 
 
-async def scrape_bayt_gcc(page) -> list[dict]:
+async def scrape_bayt_ksa(page) -> list[dict]:
     results = []
-    print("[3/4] Scanning Bayt.com (Saudi Arabia & UAE)...")
+    print("[3/5] Scanning Bayt.com (Saudi Arabia Only)...")
     bayt_queries = [
         "clinical-research",
         "regulatory-affairs",
@@ -554,75 +702,78 @@ async def scrape_bayt_gcc(page) -> list[dict]:
         "pharmacovigilance",
         "research-and-development",
     ]
-    for country_slug, country_label in [
-        ("saudi-arabia", "Saudi Arabia"),
-        ("uae", "United Arab Emirates"),
-    ]:
-        for query in bayt_queries:
-            url = f"https://www.bayt.com/en/{country_slug}/jobs/{query}-jobs/"
-            try:
-                await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                await page.wait_for_timeout(2500)
-                items = await page.query_selector_all("li[data-js-job]")
-                for item in items[:15]:
-                    a = await item.query_selector("h2 a")
-                    comp_el = await item.query_selector("b.jb-company")
-                    loc_el = await item.query_selector("div.jb-loc")
-                    if a:
-                        title = (await a.inner_text()).strip()
-                        href = await a.get_attribute("href") or ""
-                        full_link = (
-                            f"https://www.bayt.com{href}"
-                            if href.startswith("/")
-                            else href
-                        )
-                        company = (
-                            (await comp_el.inner_text()).strip()
-                            if comp_el
-                            else "Bayt Employer"
-                        )
-                        loc = (
-                            (await loc_el.inner_text()).strip()
-                            if loc_el
-                            else country_label
-                        )
-                        if (
-                            is_relevant_title(title)
-                            and is_not_foreign_location(loc, title)
-                            and full_link
-                        ):
-                            results.append({
-                                "Date Found": datetime.now().strftime("%Y-%m-%d"),
-                                "Status": "New",
-                                "Source": "Bayt.com",
-                                "Company": company,
-                                "Job Title": title,
-                                "Location": loc,
-                                "Apply Link": full_link,
-                            })
-            except Exception as e:
-                print(f"   -> Bayt '{query}' ({country_label}) skipped ({e})")
+    for query in bayt_queries:
+        url = f"https://www.bayt.com/en/saudi-arabia/jobs/{query}-jobs/"
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            await page.wait_for_timeout(2500)
+            items = await page.query_selector_all("li[data-js-job]")
+            for item in items[:15]:
+                a = await item.query_selector("h2 a")
+                comp_el = await item.query_selector("b.jb-company")
+                loc_el = await item.query_selector("div.jb-loc")
+                if a:
+                    title = (await a.inner_text()).strip()
+                    href = await a.get_attribute("href") or ""
+                    full_link = (
+                        f"https://www.bayt.com{href}"
+                        if href.startswith("/")
+                        else href
+                    )
+                    company = (
+                        (await comp_el.inner_text()).strip()
+                        if comp_el
+                        else "Bayt Employer"
+                    )
+                    loc = (
+                        (await loc_el.inner_text()).strip()
+                        if loc_el
+                        else "Saudi Arabia"
+                    )
+                    if (
+                        is_relevant_title(title)
+                        and is_saudi_only_location(loc, title, require_explicit_ksa=True)
+                        and full_link
+                    ):
+                        results.append({
+                            "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                            "Status": "New",
+                            "Source": "Bayt KSA",
+                            "Company": company,
+                            "Job Title": title,
+                            "Location": loc,
+                            "Apply Link": full_link,
+                        })
+        except Exception as e:
+            print(f"   -> Bayt '{query}' skipped ({e})")
     return results
 
 
-async def scrape_direct_portals(page) -> list[dict]:
+async def scrape_saudi_job_boards(page) -> list[dict]:
+    """Scan Saudi-focused job portals: Naukrigulf KSA, GulfTalent KSA, and Jadarat (Unified National Employment)."""
     results = []
-    print(
-        "[4/4] Scanning KFSHRC (Riyadh, Jeddah, Madinah) & Direct Pharma/CRO Portals..."
-    )
-    for portal in DIRECT_PORTALS:
-        is_kfshrc = portal.get("is_kfshrc", False)
-        try:
-            await page.goto(
-                portal["url"],
-                wait_until="networkidle" if is_kfshrc else "domcontentloaded",
-                timeout=45000,
-            )
-            await page.wait_for_timeout(6000 if is_kfshrc else 4500)
-            if is_kfshrc:
-                await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                await page.wait_for_timeout(2000)
+    print("[4/5] Scanning Saudi Career Portals (Naukrigulf KSA, GulfTalent KSA, Jadarat)...")
 
+    board_urls = [
+        # Naukrigulf Saudi Arabia
+        ("Naukrigulf KSA", "https://www.naukrigulf.com/clinical-research-jobs-in-saudi-arabia"),
+        ("Naukrigulf KSA", "https://www.naukrigulf.com/regulatory-affairs-jobs-in-saudi-arabia"),
+        ("Naukrigulf KSA", "https://www.naukrigulf.com/medical-affairs-jobs-in-saudi-arabia"),
+        ("Naukrigulf KSA", "https://www.naukrigulf.com/pharmacovigilance-jobs-in-saudi-arabia"),
+        # GulfTalent Saudi Arabia
+        ("GulfTalent KSA", "https://www.gulftalent.com/saudi-arabia/jobs/title/clinical-research"),
+        ("GulfTalent KSA", "https://www.gulftalent.com/saudi-arabia/jobs/title/regulatory-affairs"),
+        ("GulfTalent KSA", "https://www.gulftalent.com/saudi-arabia/jobs/title/medical-affairs"),
+        # Jadarat (Saudi Unified National Employment Platform)
+        ("Jadarat KSA", "https://jadarat.sa/JobSearch?keyword=clinical"),
+        ("Jadarat KSA", "https://jadarat.sa/JobSearch?keyword=%D8%A3%D8%A8%D8%AD%D8%A7%D8%AB"),
+    ]
+
+    for board_name, board_url in board_urls:
+        base_domain = "/".join(board_url.split("/")[:3])
+        try:
+            await page.goto(board_url, wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(3500)
             anchors = await page.query_selector_all("a[href]")
             for a in anchors:
                 title = re.sub(r"\s+", " ", (await a.inner_text())).strip()
@@ -630,10 +781,143 @@ async def scrape_direct_portals(page) -> list[dict]:
                 if not href or href.startswith("#") or "javascript:" in href:
                     continue
                 if href.startswith("/"):
-                    base = "/".join(portal["url"].split("/")[:3])
-                    href = f"{base}{href}"
+                    href = f"{base_domain}{href}"
 
-                if not is_actual_job_url(href, portal["url"], is_kfshrc=is_kfshrc):
+                if not is_actual_job_url(href, board_url):
+                    continue
+
+                card_text = await a.evaluate(
+                    """el => {
+                        const card = el.closest('li, tr, article, div[class*="job"], div[class*="card"], div[class*="tuple"]');
+                        const raw = card ? card.innerText : (el.parentElement ? el.parentElement.innerText : '');
+                        return raw.slice(0, 300);
+                    }"""
+                )
+                card_text_clean = re.sub(r"\s+", " ", card_text or "").strip()
+
+                if is_relevant_title(title) and is_saudi_only_location(
+                    card_text_clean, f"{title} {href}", require_explicit_ksa=True
+                ):
+                    detected_loc = detect_ksa_city(card_text_clean, "Saudi Arabia")
+                    results.append({
+                        "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                        "Status": "New",
+                        "Source": board_name,
+                        "Company": "See Posting",
+                        "Job Title": title,
+                        "Location": detected_loc,
+                        "Apply Link": href,
+                    })
+        except Exception as e:
+            print(f"   -> {board_name} ({board_url}) skipped ({e})")
+    return results
+
+
+async def scrape_direct_portals(page) -> list[dict]:
+    results = []
+    print(
+        "[5/5] Scanning Saudi Research Centers, CROs & Biopharma Portals (Apply Buttons + Job Links)..."
+    )
+    for portal in DIRECT_PORTALS:
+        is_research_inst = portal.get("is_research_inst", False)
+        require_explicit_ksa = portal.get("require_explicit_ksa", False)
+        base_domain = "/".join(portal["url"].split("/")[:3])
+        try:
+            await page.goto(
+                portal["url"],
+                wait_until="networkidle" if is_research_inst else "domcontentloaded",
+                timeout=45000,
+            )
+            await page.wait_for_timeout(5500 if is_research_inst else 4000)
+            await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            await page.wait_for_timeout(2000)
+
+            # PASS 1: Whole-page scan for "Apply" / "Apply Now" buttons
+            apply_cards = await page.evaluate(
+                """(applyLabels) => {
+                    const found = [];
+                    const elements = document.querySelectorAll('a, button, [role="button"]');
+                    for (const el of elements) {
+                        const txt = (el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                        if (!applyLabels.includes(txt)) continue;
+
+                        const card = el.closest('li, tr, article, [class*="job"], [class*="card"], [class*="vacancy"], [class*="position"], [class*="item"]')
+                                     || el.parentElement?.parentElement
+                                     || el.parentElement;
+                        if (!card) continue;
+
+                        const cardText = (card.innerText || '').trim();
+                        const heading = card.querySelector('h1, h2, h3, h4, h5, strong, [class*="title"]');
+                        const headingText = heading ? heading.innerText.replace(/\\s+/g, ' ').trim() : '';
+
+                        let href = el.getAttribute('href') || '';
+                        if (!href) {
+                            const altLink = card.querySelector('a[href]:not([href^="#"]):not([href^="javascript:"])');
+                            if (altLink) href = altLink.getAttribute('href') || '';
+                        }
+
+                        found.push({
+                            headingText,
+                            cardText: cardText.slice(0, 400),
+                            href
+                        });
+                    }
+                    return found;
+                }""",
+                list(APPLY_BUTTON_LABELS),
+            )
+
+            for item in apply_cards:
+                card_text = item.get("cardText") or ""
+                lines = [
+                    re.sub(r"\s+", " ", ln).strip()
+                    for ln in card_text.splitlines()
+                    if ln.strip()
+                ]
+                clean_lines = [
+                    ln for ln in lines if ln.lower() not in APPLY_BUTTON_LABELS and len(ln) >= 6
+                ]
+
+                candidate_title = item.get("headingText") or (clean_lines[0] if clean_lines else "")
+                if candidate_title.lower() in APPLY_BUTTON_LABELS and len(clean_lines) > 1:
+                    candidate_title = clean_lines[1]
+
+                href = (item.get("href") or "").strip()
+                if href.startswith("/"):
+                    href = f"{base_domain}{href}"
+                elif not href or href.startswith("#") or "javascript:" in href:
+                    href = portal["url"]
+
+                card_text_clean = re.sub(r"\s+", " ", card_text).strip()
+
+                if is_relevant_title(candidate_title, is_research_inst=is_research_inst) and is_saudi_only_location(
+                    card_text_clean, f"{candidate_title} {href}", require_explicit_ksa=require_explicit_ksa
+                ):
+                    detected_loc = detect_ksa_city(card_text_clean, portal["default_location"])
+                    results.append({
+                        "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                        "Status": "New",
+                        "Source": "Direct Career Site",
+                        "Company": portal["company"],
+                        "Job Title": candidate_title,
+                        "Location": detected_loc,
+                        "Apply Link": href,
+                    })
+
+            # PASS 2: Standard clickable job-title anchors
+            anchors = await page.query_selector_all("a[href]")
+            for a in anchors:
+                title = re.sub(r"\s+", " ", (await a.inner_text())).strip()
+                if title.lower() in APPLY_BUTTON_LABELS:
+                    continue
+
+                href = await a.get_attribute("href") or ""
+                if not href or href.startswith("#") or "javascript:" in href:
+                    continue
+                if href.startswith("/"):
+                    href = f"{base_domain}{href}"
+
+                if not is_actual_job_url(href, portal["url"], is_research_inst=is_research_inst):
                     continue
 
                 card_text = await a.evaluate(
@@ -645,37 +929,10 @@ async def scrape_direct_portals(page) -> list[dict]:
                 )
                 card_text_clean = re.sub(r"\s+", " ", card_text or "").strip()
 
-                # If anchor text is generic (e.g., "Apply" or "Details"), extract title from card_text
-                if title.lower() in {"apply", "apply now", "details", "view", "more"} and card_text_clean:
-                    first_line = card_text.splitlines()[0].strip() if card_text else ""
-                    if first_line:
-                        title = first_line
-
-                if is_relevant_title(title, is_kfshrc=is_kfshrc) and is_not_foreign_location(
-                    card_text_clean, f"{title} {href}"
+                if is_relevant_title(title, is_research_inst=is_research_inst) and is_saudi_only_location(
+                    card_text_clean, f"{title} {href}", require_explicit_ksa=require_explicit_ksa
                 ):
-                    detected_loc = portal["default_location"]
-                    for term in [
-                        "Riyadh",
-                        "Jeddah",
-                        "Dammam",
-                        "Khobar",
-                        "Madinah",
-                        "Medina",
-                        "Saudi Arabia",
-                        "Dubai",
-                        "Abu Dhabi",
-                        "United Arab Emirates",
-                        "Qatar",
-                        "Doha",
-                        "Kuwait",
-                        "Bahrain",
-                        "Oman",
-                    ]:
-                        if term.lower() in card_text_clean.lower():
-                            detected_loc = term
-                            break
-
+                    detected_loc = detect_ksa_city(card_text_clean, portal["default_location"])
                     results.append({
                         "Date Found": datetime.now().strftime("%Y-%m-%d"),
                         "Status": "New",
@@ -694,7 +951,7 @@ async def scrape_direct_portals(page) -> list[dict]:
 # 5. MAIN RUNNER
 # ==========================================
 async def main():
-    print("=== Starting Cloud KSA & GCC Pharma/CRO/KFSHRC Job Hunter ===")
+    print("=== Starting Saudi-Only Pharma, CRO & Research Center Job Hunter ===")
     all_found = []
 
     async with async_playwright() as p:
@@ -708,9 +965,10 @@ async def main():
         )
         page = await context.new_page()
 
-        all_found.extend(await scrape_linkedin(page))
+        all_found.extend(await scrape_linkedin_ksa(page))
         all_found.extend(await scrape_indeed_ksa(page))
-        all_found.extend(await scrape_bayt_gcc(page))
+        all_found.extend(await scrape_bayt_ksa(page))
+        all_found.extend(await scrape_saudi_job_boards(page))
         all_found.extend(await scrape_direct_portals(page))
 
         await browser.close()
