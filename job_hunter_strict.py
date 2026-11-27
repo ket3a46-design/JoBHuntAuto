@@ -37,6 +37,7 @@ SEARCH_QUERIES = [
 INCLUDE_PHRASES = [
     "clinical research",
     "clinical trial",
+    "clinical trials",
     "clinical operations",
     "clinical study",
     "clinical data",
@@ -64,6 +65,17 @@ INCLUDE_PHRASES = [
     "biomedical scientist",
 ]
 
+# Additional hospital research/pharmacy titles accepted specifically on KFSHRC
+KFSHRC_EXTRA_PHRASES = [
+    "research coordinator",
+    "research associate",
+    "research assistant",
+    "research specialist",
+    "research scientist",
+    "research fellow",
+    "pharmacist",
+]
+
 INCLUDE_ACRONYMS = ["crc", "cra", "cta", "msl", "icra", "scra"]
 
 CATEGORY_TITLE_BLACKLIST = {
@@ -81,6 +93,9 @@ CATEGORY_TITLE_BLACKLIST = {
     "search jobs",
     "job opportunities",
     "careers",
+    "apply now",
+    "read more",
+    "view details",
 }
 
 EXCLUDE_KEYWORDS = [
@@ -174,7 +189,6 @@ BAD_URL_SEGMENTS = [
     "/sign-in",
     "/search-results",
     "/search-jobs",
-    "/jobs-listing",
     "/category/",
     "/categories/",
     "/department/",
@@ -193,16 +207,19 @@ DIRECT_PORTALS = [
         "company": "KFSHRC (Riyadh)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=riyadh",
         "default_location": "Riyadh, Saudi Arabia",
+        "is_kfshrc": True,
     },
     {
         "company": "KFSHRC (Jeddah)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=Jeddah",
         "default_location": "Jeddah, Saudi Arabia",
+        "is_kfshrc": True,
     },
     {
         "company": "KFSHRC (Madinah)",
         "url": "https://www.kfshrc.edu.sa/en/careers/jobs-listing?filter=madinah",
         "default_location": "Madinah, Saudi Arabia",
+        "is_kfshrc": True,
     },
     {
         "company": "Thermo Fisher / PPD (KSA)",
@@ -265,7 +282,7 @@ DIRECT_PORTALS = [
 # ==========================================
 # 3. STRICT URL, TITLE & LOCATION FILTERS
 # ==========================================
-def is_actual_job_url(href: str, portal_url: str) -> bool:
+def is_actual_job_url(href: str, portal_url: str, is_kfshrc: bool = False) -> bool:
     if not href:
         return False
     low = href.lower().split("#")[0].rstrip("/")
@@ -281,6 +298,13 @@ def is_actual_job_url(href: str, portal_url: str) -> bool:
     path = parsed.path.rstrip("/")
     query = parsed.query
 
+    # Special handling for KFSHRC career portal URLs
+    if is_kfshrc or "kfshrc.edu.sa" in low:
+        if path.endswith("/careers") or path.endswith("/jobs-listing"):
+            return False
+        if "/careers/" in path:
+            return True
+
     if re.search(
         r"/(clinical-research|quality-regulatory|research-and-development|sales|medical-affairs|regulatory-affairs)$",
         path,
@@ -293,16 +317,16 @@ def is_actual_job_url(href: str, portal_url: str) -> bool:
             path,
         )
     )
-    has_req_id = bool(re.search(r"(\d{4,}|jobid=|requisitionid=|gh_jid=|jk=)", f"{path}?{query}"))
+    has_req_id = bool(re.search(r"(\d{3,}|jobid=|requisitionid=|gh_jid=|jk=|id=)", f"{path}?{query}"))
 
     return has_job_segment or has_req_id
 
 
-def is_relevant_title(title: str) -> bool:
+def is_relevant_title(title: str, is_kfshrc: bool = False) -> bool:
     t = re.sub(r"\s+", " ", title).strip()
     low = t.lower()
 
-    if len(low) < 8 or len(low) > 120 or len(low.split()) < 2:
+    if len(low) < 6 or len(low) > 130:
         return False
 
     if low in CATEGORY_TITLE_BLACKLIST:
@@ -311,7 +335,8 @@ def is_relevant_title(title: str) -> bool:
     if any(bad in low for bad in EXCLUDE_KEYWORDS):
         return False
 
-    phrase_match = any(phrase in low for phrase in INCLUDE_PHRASES)
+    phrases = INCLUDE_PHRASES + (KFSHRC_EXTRA_PHRASES if is_kfshrc else [])
+    phrase_match = any(phrase in low for phrase in phrases)
     acronym_match = any(re.search(rf"\b{acr}\b", low) for acr in INCLUDE_ACRONYMS)
 
     return phrase_match or acronym_match
@@ -586,11 +611,18 @@ async def scrape_direct_portals(page) -> list[dict]:
         "[4/4] Scanning KFSHRC (Riyadh, Jeddah, Madinah) & Direct Pharma/CRO Portals..."
     )
     for portal in DIRECT_PORTALS:
+        is_kfshrc = portal.get("is_kfshrc", False)
         try:
             await page.goto(
-                portal["url"], wait_until="domcontentloaded", timeout=35000
+                portal["url"],
+                wait_until="networkidle" if is_kfshrc else "domcontentloaded",
+                timeout=45000,
             )
-            await page.wait_for_timeout(4500)
+            await page.wait_for_timeout(6000 if is_kfshrc else 4500)
+            if is_kfshrc:
+                await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                await page.wait_for_timeout(2000)
+
             anchors = await page.query_selector_all("a[href]")
             for a in anchors:
                 title = re.sub(r"\s+", " ", (await a.inner_text())).strip()
@@ -601,19 +633,25 @@ async def scrape_direct_portals(page) -> list[dict]:
                     base = "/".join(portal["url"].split("/")[:3])
                     href = f"{base}{href}"
 
-                if not is_actual_job_url(href, portal["url"]):
+                if not is_actual_job_url(href, portal["url"], is_kfshrc=is_kfshrc):
                     continue
 
                 card_text = await a.evaluate(
                     """el => {
-                        const card = el.closest('li, tr, article');
+                        const card = el.closest('li, tr, article, div[class*="job"], div[class*="card"]');
                         const raw = card ? card.innerText : (el.parentElement ? el.parentElement.innerText : '');
-                        return raw.slice(0, 250);
+                        return raw.slice(0, 300);
                     }"""
                 )
                 card_text_clean = re.sub(r"\s+", " ", card_text or "").strip()
 
-                if is_relevant_title(title) and is_not_foreign_location(
+                # If anchor text is generic (e.g., "Apply" or "Details"), extract title from card_text
+                if title.lower() in {"apply", "apply now", "details", "view", "more"} and card_text_clean:
+                    first_line = card_text.splitlines()[0].strip() if card_text else ""
+                    if first_line:
+                        title = first_line
+
+                if is_relevant_title(title, is_kfshrc=is_kfshrc) and is_not_foreign_location(
                     card_text_clean, f"{title} {href}"
                 ):
                     detected_loc = portal["default_location"]
