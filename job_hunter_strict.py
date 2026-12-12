@@ -1,9 +1,11 @@
 import asyncio
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import re
-from urllib.parse import quote_plus, urlparse
+import time
+from urllib.parse import quote_plus, urlparse, urlsplit, urlunsplit
 import pandas as pd
 from playwright.async_api import async_playwright
 import requests
@@ -19,6 +21,7 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 # 2. SAUDI-ONLY JOB SEARCH CONFIGURATION
 # ==========================================
 EXCEL_FILE = Path("KSA_Pharma_CRO_Jobs.xlsx")
+SEEN_JOBS_FILE = Path("seen_jobs.json")
 
 SEARCH_QUERIES = [
     "Clinical Research Coordinator",
@@ -267,6 +270,15 @@ BAD_URL_SEGMENTS = [
     "/news",
 ]
 
+GENERIC_COMPANY_NAMES = {
+    "",
+    "see posting",
+    "linkedin listing",
+    "bayt employer",
+    "unknown",
+    "n/a",
+}
+
 # ==========================================
 # DIRECT PORTALS: SAUDI RESEARCH CENTERS, GLOBAL & LOCAL CROs, PHARMA
 # ==========================================
@@ -393,8 +405,57 @@ DIRECT_PORTALS = [
 
 
 # ==========================================
-# 3. STRICT SAUDI-ONLY URL, TITLE & LOCATION FILTERS
+# 3. DEDUPLICATION, NORMALIZATION & FILTERS
 # ==========================================
+def clean_text(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def escape_html(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def normalize_url(url: str) -> str:
+    if not url:
+        return ""
+    raw = url.strip()
+    parts = urlsplit(raw)
+    scheme = (parts.scheme or "https").lower()
+    netloc = parts.netloc.lower()
+    path = re.sub(r"/+$", "", parts.path)
+
+    # Preserve essential job ID query keys (such as Indeed's jk= or jobId=) while dropping tracking noise
+    keep_params = []
+    if parts.query:
+        for pair in parts.query.split("&"):
+            key = pair.split("=")[0].lower()
+            if key in {"jk", "jobid", "requisitionid", "gh_jid", "id"}:
+                keep_params.append(pair)
+    clean_query = "&".join(sorted(keep_params))
+    return urlunsplit((scheme, netloc, path, clean_query, ""))
+
+
+def make_job_keys(title: str, company: str, link: str) -> set[str]:
+    """Generate multiple canonical keys so the same job is caught even if URL or company text shifts."""
+    norm_title = re.sub(r"[^a-z0-9]+", " ", clean_text(title).lower()).strip()
+    norm_comp = re.sub(r"[^a-z0-9]+", " ", clean_text(company).lower()).strip()
+    norm_link = normalize_url(link)
+
+    keys = set()
+    if norm_link:
+        keys.add(f"url::{norm_link}::{norm_title}")
+    if norm_comp and clean_text(company).lower() not in GENERIC_COMPANY_NAMES:
+        keys.add(f"comp::{norm_comp}::{norm_title}")
+    if not keys and norm_title:
+        keys.add(f"title::{norm_title}")
+    return keys
+
+
 def is_actual_job_url(href: str, portal_url: str, is_research_inst: bool = False) -> bool:
     if not href:
         return False
@@ -435,7 +496,7 @@ def is_actual_job_url(href: str, portal_url: str, is_research_inst: bool = False
 
 
 def is_relevant_title(title: str, is_research_inst: bool = False) -> bool:
-    t = re.sub(r"\s+", " ", title).strip()
+    t = clean_text(title)
     low = t.lower()
 
     if len(low) < 6 or len(low) > 130:
@@ -449,7 +510,7 @@ def is_relevant_title(title: str, is_research_inst: bool = False) -> bool:
 
     phrases = INCLUDE_PHRASES + (RESEARCH_INSTITUTION_EXTRA_PHRASES if is_research_inst else [])
     phrase_match = any(phrase in low for phrase in phrases)
-    acronym_match = any(re.search(rf"\b{acr}\b", low) for acr in INCLUDE_ACRONYMS)
+    acronym_match = any(re.search(rf"{acr}", low) for acr in INCLUDE_ACRONYMS)
 
     return phrase_match or acronym_match
 
@@ -460,11 +521,11 @@ def is_saudi_only_location(
     """Reject any non-Saudi country/city; optionally require an explicit Saudi city/country keyword."""
     combined = f" {location_text} {extra_context} ".lower()
     for blocked in NON_KSA_BLOCKLIST:
-        if re.search(rf"\b{re.escape(blocked)}\b", combined):
+        if re.search(rf"{re.escape(blocked)}", combined):
             return False
 
     if require_explicit_ksa:
-        return any(re.search(rf"\b{re.escape(ksa)}\b", combined) for ksa in KSA_LOCATION_TERMS)
+        return any(re.search(rf"{re.escape(ksa)}", combined) for ksa in KSA_LOCATION_TERMS)
 
     return True
 
@@ -494,11 +555,28 @@ def detect_ksa_city(text: str, default_loc: str) -> str:
         "NEOM",
         "Saudi Arabia",
     ]:
-        if re.search(rf"\b{re.escape(term.lower())}\b", text.lower()):
+        if re.search(rf"{re.escape(term.lower())}", text.lower()):
             return term
     return default_loc
 
 
+def classify_track(title: str) -> str:
+    """Group jobs into clean functional categories for Telegram formatting."""
+    low = title.lower()
+    if any(k in low for k in ["pharmacovigilance", "drug safety", "safety"]):
+        return "Pharmacovigilance & Drug Safety"
+    if any(k in low for k in ["regulatory"]):
+        return "Regulatory Affairs"
+    if any(k in low for k in ["medical affairs", "medical science liaison", "msl", "medical advisor", "medical information", "medical writer"]):
+        return "Medical Affairs"
+    if any(k in low for k in ["clinical", "study coordinator", "site management", "crc", "cra", "cta", "bioequivalence"]):
+        return "Clinical Research & Operations"
+    return "R&D / Research & Pharmacy"
+
+
+# ==========================================
+# 4. TELEGRAM FORMATTING & PERSISTENT STORAGE
+# ==========================================
 def send_telegram_alert(new_jobs: list[dict]):
     if not ENABLE_TELEGRAM:
         return
@@ -509,42 +587,107 @@ def send_telegram_alert(new_jobs: list[dict]):
     api_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     today = datetime.now().strftime("%Y-%m-%d")
 
-    header = f"<b>Saudi Arabia Pharma & CRO Job Alert ({today})</b>\nFound <b>{len(new_jobs)}</b> new matching roles:\n\n"
+    # Group jobs by functional track, prioritizing Direct Career Sites inside each group
+    grouped: dict[str, list[dict]] = {}
+    for job in new_jobs:
+        track = classify_track(job.get("Job Title", ""))
+        grouped.setdefault(track, []).append(job)
+
+    track_order = [
+        "Clinical Research & Operations",
+        "Pharmacovigilance & Drug Safety",
+        "Regulatory Affairs",
+        "Medical Affairs",
+        "R&D / Research & Pharmacy",
+    ]
+
+    header = (
+        f"🇸🇦 <b>KSA Pharma &amp; CRO Job Digest</b>
+"
+        f"📅 <code>{today}</code>  •  <b>{len(new_jobs)}</b> new role(s)
+"
+        f"━━━━━━━━━━━━━━━━━━━━
+
+"
+    )
+
     chunks = []
     current_msg = header
+    counter = 1
 
-    for idx, job in enumerate(new_jobs, start=1):
-        safe_title = job["Job Title"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        safe_comp = job["Company"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        entry = (
-            f"<b>{idx}. {safe_title}</b>\n"
-            f"{safe_comp} | {job['Location']}\n"
-            f"<a href=\"{job['Apply Link']}\">Apply Here</a>\n\n"
+    for track in track_order:
+        jobs_in_track = grouped.get(track, [])
+        if not jobs_in_track:
+            continue
+
+        jobs_in_track.sort(
+            key=lambda j: (0 if "Direct" in str(j.get("Source", "")) else 1, str(j.get("Company", "")))
         )
-        if len(current_msg) + len(entry) > 3800:
-            chunks.append(current_msg)
-            current_msg = entry
+
+        section_header = f"📌 <b>{escape_html(track.upper())}</b> ({len(jobs_in_track)})
+
+"
+        if len(current_msg) + len(section_header) > 3700:
+            chunks.append(current_msg.rstrip())
+            current_msg = section_header
         else:
-            current_msg += entry
+            current_msg += section_header
+
+        for job in jobs_in_track:
+            safe_title = escape_html(job.get("Job Title", ""))
+            safe_comp = escape_html(job.get("Company", ""))
+            safe_loc = escape_html(job.get("Location", "Saudi Arabia"))
+            safe_src = escape_html(job.get("Source", ""))
+            raw_link = str(job.get("Apply Link", "")).strip()
+
+            is_direct = "Direct" in safe_src
+            badge = "⭐ Direct Portal" if is_direct else safe_src
+
+            link_part = (
+                f'🔗 <a href="{escape_html(raw_link)}">View &amp; Apply</a>'
+                if raw_link.startswith(("http://", "https://"))
+                else "🔗 Check career page"
+            )
+
+            entry = (
+                f"<b>{counter}. {safe_title}</b>
+"
+                f"🏢 {safe_comp}  •  📍 {safe_loc}
+"
+                f"🏷 <i>{badge}</i>  |  {link_part}
+
+"
+            )
+            counter += 1
+
+            if len(current_msg) + len(entry) > 3800:
+                chunks.append(current_msg.rstrip())
+                current_msg = f"📌 <b>{escape_html(track.upper())} (cont.)</b>
+
+{entry}"
+            else:
+                current_msg += entry
 
     if current_msg.strip():
-        chunks.append(current_msg)
+        chunks.append(current_msg.rstrip())
 
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks):
         resp = requests.post(
             api_url,
             json={
                 "chat_id": TELEGRAM_CHAT_ID,
-                "text": chunk.strip(),
+                "text": chunk,
                 "parse_mode": "HTML",
                 "disable_web_page_preview": True,
             },
             timeout=15,
         )
         if resp.status_code == 200:
-            print("[TELEGRAM] Sent job alert batch successfully.")
+            print(f"[TELEGRAM] Sent job alert batch {i + 1}/{len(chunks)} successfully.")
         else:
             print(f"[TELEGRAM ERROR] {resp.status_code}: {resp.text}")
+        if i < len(chunks) - 1:
+            time.sleep(0.25)
 
 
 def load_existing_jobs() -> pd.DataFrame:
@@ -563,24 +706,67 @@ def load_existing_jobs() -> pd.DataFrame:
     )
 
 
+def load_seen_keys(df_existing: pd.DataFrame) -> set[str]:
+    seen = set()
+
+    # Load from JSON history file if present
+    if SEEN_JOBS_FILE.exists():
+        try:
+            data = json.loads(SEEN_JOBS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                seen.update(str(k) for k in data)
+        except Exception as e:
+            print(f"[WARN] Could not read {SEEN_JOBS_FILE}: {e}")
+
+    # Also build keys from existing Excel rows so old history is respected
+    for _, row in df_existing.iterrows():
+        seen.update(
+            make_job_keys(
+                str(row.get("Job Title", "")),
+                str(row.get("Company", "")),
+                str(row.get("Apply Link", "")),
+            )
+        )
+    return seen
+
+
+def save_seen_keys(seen: set[str]):
+    SEEN_JOBS_FILE.write_text(
+        json.dumps(sorted(seen), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
 def save_and_notify(new_records: list[dict]):
     df_existing = load_existing_jobs()
-    existing_keys = set(
-        zip(
-            df_existing["Job Title"].astype(str).str.lower(),
-            df_existing["Apply Link"].astype(str),
-        )
+    existing_keys = load_seen_keys(df_existing)
+
+    # Prefer Direct Career Site entries first if the same role appears on both a direct site and a job board
+    ordered_records = sorted(
+        new_records,
+        key=lambda r: 0 if "Direct" in str(r.get("Source", "")) else 1,
     )
 
     unique_new = []
-    for rec in new_records:
-        key = (rec["Job Title"].lower(), rec["Apply Link"])
-        if key not in existing_keys:
-            existing_keys.add(key)
-            unique_new.append(rec)
+    for rec in ordered_records:
+        rec["Job Title"] = clean_text(rec.get("Job Title", ""))
+        rec["Company"] = clean_text(rec.get("Company", ""))
+        rec["Location"] = clean_text(rec.get("Location", ""))
+        rec["Apply Link"] = str(rec.get("Apply Link", "")).strip()
+
+        keys = make_job_keys(rec["Job Title"], rec["Company"], rec["Apply Link"])
+        if keys & existing_keys:
+            continue
+
+        existing_keys.update(keys)
+        unique_new.append(rec)
+
+    # Always persist seen keys so deduplication state stays up to date
+    save_seen_keys(existing_keys)
 
     if not unique_new:
-        print("\n[INFO] Scan complete. No brand-new Saudi Arabia postings found today.")
+        print("
+[INFO] Scan complete. No brand-new Saudi Arabia postings found today.")
         return
 
     df_new = pd.DataFrame(unique_new)
@@ -601,12 +787,13 @@ def save_and_notify(new_records: list[dict]):
         for col, width in widths.items():
             ws.column_dimensions[col].width = width
 
-    print(f"\n[SUCCESS] Added {len(unique_new)} NEW Saudi Arabia jobs to {EXCEL_FILE.resolve()}")
+    print(f"
+[SUCCESS] Added {len(unique_new)} NEW Saudi Arabia jobs to {EXCEL_FILE.resolve()}")
     send_telegram_alert(unique_new)
 
 
 # ==========================================
-# 4. SAUDI-ONLY SCRAPER ENGINES
+# 5. SAUDI-ONLY SCRAPER ENGINES
 # ==========================================
 async def scrape_linkedin_ksa(page) -> list[dict]:
     results = []
@@ -624,14 +811,14 @@ async def scrape_linkedin_ksa(page) -> list[dict]:
                 link_el = await card.query_selector("a.base-card__full-link")
 
                 if title_el and link_el:
-                    title = (await title_el.inner_text()).strip()
+                    title = clean_text(await title_el.inner_text())
                     company = (
-                        (await comp_el.inner_text()).strip()
+                        clean_text(await comp_el.inner_text())
                         if comp_el
                         else "LinkedIn Listing"
                     )
                     loc = (
-                        (await loc_el.inner_text()).strip()
+                        clean_text(await loc_el.inner_text())
                         if loc_el
                         else "Saudi Arabia"
                     )
@@ -666,7 +853,7 @@ async def scrape_indeed_ksa(page) -> list[dict]:
             await page.wait_for_timeout(3500)
             links = await page.query_selector_all("a[data-jk]")
             for a in links[:15]:
-                title = (await a.inner_text()).strip()
+                title = clean_text(await a.inner_text())
                 href = await a.get_attribute("href") or ""
                 full_link = (
                     f"https://sa.indeed.com{href}"
@@ -713,7 +900,7 @@ async def scrape_bayt_ksa(page) -> list[dict]:
                 comp_el = await item.query_selector("b.jb-company")
                 loc_el = await item.query_selector("div.jb-loc")
                 if a:
-                    title = (await a.inner_text()).strip()
+                    title = clean_text(await a.inner_text())
                     href = await a.get_attribute("href") or ""
                     full_link = (
                         f"https://www.bayt.com{href}"
@@ -721,12 +908,12 @@ async def scrape_bayt_ksa(page) -> list[dict]:
                         else href
                     )
                     company = (
-                        (await comp_el.inner_text()).strip()
+                        clean_text(await comp_el.inner_text())
                         if comp_el
                         else "Bayt Employer"
                     )
                     loc = (
-                        (await loc_el.inner_text()).strip()
+                        clean_text(await loc_el.inner_text())
                         if loc_el
                         else "Saudi Arabia"
                     )
@@ -776,7 +963,7 @@ async def scrape_saudi_job_boards(page) -> list[dict]:
             await page.wait_for_timeout(3500)
             anchors = await page.query_selector_all("a[href]")
             for a in anchors:
-                title = re.sub(r"\s+", " ", (await a.inner_text())).strip()
+                title = clean_text(await a.inner_text())
                 href = await a.get_attribute("href") or ""
                 if not href or href.startswith("#") or "javascript:" in href:
                     continue
@@ -793,7 +980,7 @@ async def scrape_saudi_job_boards(page) -> list[dict]:
                         return raw.slice(0, 300);
                     }"""
                 )
-                card_text_clean = re.sub(r"\s+", " ", card_text or "").strip()
+                card_text_clean = clean_text(card_text or "")
 
                 if is_relevant_title(title) and is_saudi_only_location(
                     card_text_clean, f"{title} {href}", require_explicit_ksa=True
@@ -838,7 +1025,7 @@ async def scrape_direct_portals(page) -> list[dict]:
                     const found = [];
                     const elements = document.querySelectorAll('a, button, [role="button"]');
                     for (const el of elements) {
-                        const txt = (el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                        const txt = (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
                         if (!applyLabels.includes(txt)) continue;
 
                         const card = el.closest('li, tr, article, [class*="job"], [class*="card"], [class*="vacancy"], [class*="position"], [class*="item"]')
@@ -848,7 +1035,7 @@ async def scrape_direct_portals(page) -> list[dict]:
 
                         const cardText = (card.innerText || '').trim();
                         const heading = card.querySelector('h1, h2, h3, h4, h5, strong, [class*="title"]');
-                        const headingText = heading ? heading.innerText.replace(/\\s+/g, ' ').trim() : '';
+                        const headingText = heading ? heading.innerText.replace(/\s+/g, ' ').trim() : '';
 
                         let href = el.getAttribute('href') || '';
                         if (!href) {
@@ -870,7 +1057,7 @@ async def scrape_direct_portals(page) -> list[dict]:
             for item in apply_cards:
                 card_text = item.get("cardText") or ""
                 lines = [
-                    re.sub(r"\s+", " ", ln).strip()
+                    clean_text(ln)
                     for ln in card_text.splitlines()
                     if ln.strip()
                 ]
@@ -888,7 +1075,7 @@ async def scrape_direct_portals(page) -> list[dict]:
                 elif not href or href.startswith("#") or "javascript:" in href:
                     href = portal["url"]
 
-                card_text_clean = re.sub(r"\s+", " ", card_text).strip()
+                card_text_clean = clean_text(card_text)
 
                 if is_relevant_title(candidate_title, is_research_inst=is_research_inst) and is_saudi_only_location(
                     card_text_clean, f"{candidate_title} {href}", require_explicit_ksa=require_explicit_ksa
@@ -907,7 +1094,7 @@ async def scrape_direct_portals(page) -> list[dict]:
             # PASS 2: Standard clickable job-title anchors
             anchors = await page.query_selector_all("a[href]")
             for a in anchors:
-                title = re.sub(r"\s+", " ", (await a.inner_text())).strip()
+                title = clean_text(await a.inner_text())
                 if title.lower() in APPLY_BUTTON_LABELS:
                     continue
 
@@ -927,7 +1114,7 @@ async def scrape_direct_portals(page) -> list[dict]:
                         return raw.slice(0, 300);
                     }"""
                 )
-                card_text_clean = re.sub(r"\s+", " ", card_text or "").strip()
+                card_text_clean = clean_text(card_text or "")
 
                 if is_relevant_title(title, is_research_inst=is_research_inst) and is_saudi_only_location(
                     card_text_clean, f"{title} {href}", require_explicit_ksa=require_explicit_ksa
@@ -948,7 +1135,7 @@ async def scrape_direct_portals(page) -> list[dict]:
 
 
 # ==========================================
-# 5. MAIN RUNNER
+# 6. MAIN RUNNER
 # ==========================================
 async def main():
     print("=== Starting Saudi-Only Pharma, CRO & Research Center Job Hunter ===")
