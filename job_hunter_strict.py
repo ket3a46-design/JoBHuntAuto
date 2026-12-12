@@ -510,7 +510,7 @@ def is_relevant_title(title: str, is_research_inst: bool = False) -> bool:
 
     phrases = INCLUDE_PHRASES + (RESEARCH_INSTITUTION_EXTRA_PHRASES if is_research_inst else [])
     phrase_match = any(phrase in low for phrase in phrases)
-    acronym_match = any(re.search(rf"{acr}", low) for acr in INCLUDE_ACRONYMS)
+    acronym_match = any(re.search(rf"\b{acr}\b", low) for acr in INCLUDE_ACRONYMS)
 
     return phrase_match or acronym_match
 
@@ -521,11 +521,11 @@ def is_saudi_only_location(
     """Reject any non-Saudi country/city; optionally require an explicit Saudi city/country keyword."""
     combined = f" {location_text} {extra_context} ".lower()
     for blocked in NON_KSA_BLOCKLIST:
-        if re.search(rf"{re.escape(blocked)}", combined):
+        if re.search(rf"\b{re.escape(blocked)}\b", combined):
             return False
 
     if require_explicit_ksa:
-        return any(re.search(rf"{re.escape(ksa)}", combined) for ksa in KSA_LOCATION_TERMS)
+        return any(re.search(rf"\b{re.escape(ksa)}\b", combined) for ksa in KSA_LOCATION_TERMS)
 
     return True
 
@@ -555,7 +555,7 @@ def detect_ksa_city(text: str, default_loc: str) -> str:
         "NEOM",
         "Saudi Arabia",
     ]:
-        if re.search(rf"{re.escape(term.lower())}", text.lower()):
+        if re.search(rf"\b{re.escape(term.lower())}\b", text.lower()):
             return term
     return default_loc
 
@@ -781,91 +781,99 @@ def save_and_notify(new_records: list[dict]):
 # ==========================================
 # 5. SAUDI-ONLY SCRAPER ENGINES
 # ==========================================
-async def scrape_linkedin_ksa(page) -> list[dict]:
+async def scrape_linkedin_ksa(context) -> list[dict]:
     results = []
     print("[1/5] Scanning LinkedIn Jobs (Saudi Arabia Only)...")
-    for query in SEARCH_QUERIES:
-        url = f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(query)}&location=Saudi%20Arabia&f_TPR=r604800"
-        try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-            await page.wait_for_timeout(2500)
-            cards = await page.query_selector_all("div.base-card")
-            for card in cards[:15]:
-                title_el = await card.query_selector("h3.base-search-card__title")
-                comp_el = await card.query_selector("h4.base-search-card__subtitle")
-                loc_el = await card.query_selector("span.job-search-card__location")
-                link_el = await card.query_selector("a.base-card__full-link")
+    page = await context.new_page()
+    try:
+        for query in SEARCH_QUERIES:
+            url = f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(query)}&location=Saudi%20Arabia&f_TPR=r604800"
+            try:
+                await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                await page.wait_for_timeout(2500)
+                cards = await page.query_selector_all("div.base-card")
+                for card in cards[:15]:
+                    title_el = await card.query_selector("h3.base-search-card__title")
+                    comp_el = await card.query_selector("h4.base-search-card__subtitle")
+                    loc_el = await card.query_selector("span.job-search-card__location")
+                    link_el = await card.query_selector("a.base-card__full-link")
 
-                if title_el and link_el:
-                    title = clean_text(await title_el.inner_text())
-                    company = (
-                        clean_text(await comp_el.inner_text())
-                        if comp_el
-                        else "LinkedIn Listing"
-                    )
-                    loc = (
-                        clean_text(await loc_el.inner_text())
-                        if loc_el
-                        else "Saudi Arabia"
-                    )
-                    link = (await link_el.get_attribute("href") or "").split("?")[0]
+                    if title_el and link_el:
+                        title = clean_text(await title_el.inner_text())
+                        company = (
+                            clean_text(await comp_el.inner_text())
+                            if comp_el
+                            else "LinkedIn Listing"
+                        )
+                        loc = (
+                            clean_text(await loc_el.inner_text())
+                            if loc_el
+                            else "Saudi Arabia"
+                        )
+                        link = (await link_el.get_attribute("href") or "").split("?")[0]
 
+                        if (
+                            is_relevant_title(title)
+                            and is_saudi_only_location(loc, title, require_explicit_ksa=True)
+                            and link
+                        ):
+                            results.append({
+                                "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                                "Status": "New",
+                                "Source": "LinkedIn KSA",
+                                "Company": company,
+                                "Job Title": title,
+                                "Location": loc,
+                                "Apply Link": link,
+                            })
+            except Exception as e:
+                print(f"   -> LinkedIn '{query}' skipped ({e})")
+    finally:
+        await page.close()
+    return results
+
+
+async def scrape_indeed_ksa(context) -> list[dict]:
+    results = []
+    print("[2/5] Scanning Indeed Saudi Arabia (sa.indeed.com)...")
+    page = await context.new_page()
+    try:
+        for query in SEARCH_QUERIES[:6]:
+            url = f"https://sa.indeed.com/jobs?q={quote_plus(query)}&l=Saudi+Arabia&fromage=7"
+            try:
+                await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                await page.wait_for_timeout(3500)
+                links = await page.query_selector_all("a[data-jk]")
+                for a in links[:15]:
+                    title = clean_text(await a.inner_text())
+                    href = await a.get_attribute("href") or ""
+                    full_link = (
+                        f"https://sa.indeed.com{href}"
+                        if href.startswith("/")
+                        else href
+                    )
                     if (
                         is_relevant_title(title)
-                        and is_saudi_only_location(loc, title, require_explicit_ksa=True)
-                        and link
+                        and is_saudi_only_location("Saudi Arabia", title)
+                        and full_link
                     ):
                         results.append({
                             "Date Found": datetime.now().strftime("%Y-%m-%d"),
                             "Status": "New",
-                            "Source": "LinkedIn KSA",
-                            "Company": company,
+                            "Source": "Indeed KSA",
+                            "Company": "See Posting",
                             "Job Title": title,
-                            "Location": loc,
-                            "Apply Link": link,
+                            "Location": "Saudi Arabia",
+                            "Apply Link": full_link,
                         })
-        except Exception as e:
-            print(f"   -> LinkedIn '{query}' skipped ({e})")
+            except Exception as e:
+                print(f"   -> Indeed query '{query}' skipped ({e})")
+    finally:
+        await page.close()
     return results
 
 
-async def scrape_indeed_ksa(page) -> list[dict]:
-    results = []
-    print("[2/5] Scanning Indeed Saudi Arabia (sa.indeed.com)...")
-    for query in SEARCH_QUERIES[:6]:
-        url = f"https://sa.indeed.com/jobs?q={quote_plus(query)}&l=Saudi+Arabia&fromage=7"
-        try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-            await page.wait_for_timeout(3500)
-            links = await page.query_selector_all("a[data-jk]")
-            for a in links[:15]:
-                title = clean_text(await a.inner_text())
-                href = await a.get_attribute("href") or ""
-                full_link = (
-                    f"https://sa.indeed.com{href}"
-                    if href.startswith("/")
-                    else href
-                )
-                if (
-                    is_relevant_title(title)
-                    and is_saudi_only_location("Saudi Arabia", title)
-                    and full_link
-                ):
-                    results.append({
-                        "Date Found": datetime.now().strftime("%Y-%m-%d"),
-                        "Status": "New",
-                        "Source": "Indeed KSA",
-                        "Company": "See Posting",
-                        "Job Title": title,
-                        "Location": "Saudi Arabia",
-                        "Apply Link": full_link,
-                    })
-        except Exception as e:
-            print(f"   -> Indeed query '{query}' skipped ({e})")
-    return results
-
-
-async def scrape_bayt_ksa(page) -> list[dict]:
+async def scrape_bayt_ksa(context) -> list[dict]:
     results = []
     print("[3/5] Scanning Bayt.com (Saudi Arabia Only)...")
     bayt_queries = [
@@ -875,54 +883,58 @@ async def scrape_bayt_ksa(page) -> list[dict]:
         "pharmacovigilance",
         "research-and-development",
     ]
-    for query in bayt_queries:
-        url = f"https://www.bayt.com/en/saudi-arabia/jobs/{query}-jobs/"
-        try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-            await page.wait_for_timeout(2500)
-            items = await page.query_selector_all("li[data-js-job]")
-            for item in items[:15]:
-                a = await item.query_selector("h2 a")
-                comp_el = await item.query_selector("b.jb-company")
-                loc_el = await item.query_selector("div.jb-loc")
-                if a:
-                    title = clean_text(await a.inner_text())
-                    href = await a.get_attribute("href") or ""
-                    full_link = (
-                        f"https://www.bayt.com{href}"
-                        if href.startswith("/")
-                        else href
-                    )
-                    company = (
-                        clean_text(await comp_el.inner_text())
-                        if comp_el
-                        else "Bayt Employer"
-                    )
-                    loc = (
-                        clean_text(await loc_el.inner_text())
-                        if loc_el
-                        else "Saudi Arabia"
-                    )
-                    if (
-                        is_relevant_title(title)
-                        and is_saudi_only_location(loc, title, require_explicit_ksa=True)
-                        and full_link
-                    ):
-                        results.append({
-                            "Date Found": datetime.now().strftime("%Y-%m-%d"),
-                            "Status": "New",
-                            "Source": "Bayt KSA",
-                            "Company": company,
-                            "Job Title": title,
-                            "Location": loc,
-                            "Apply Link": full_link,
-                        })
-        except Exception as e:
-            print(f"   -> Bayt '{query}' skipped ({e})")
+    page = await context.new_page()
+    try:
+        for query in bayt_queries:
+            url = f"https://www.bayt.com/en/saudi-arabia/jobs/{query}-jobs/"
+            try:
+                await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                await page.wait_for_timeout(2500)
+                items = await page.query_selector_all("li[data-js-job]")
+                for item in items[:15]:
+                    a = await item.query_selector("h2 a")
+                    comp_el = await item.query_selector("b.jb-company")
+                    loc_el = await item.query_selector("div.jb-loc")
+                    if a:
+                        title = clean_text(await a.inner_text())
+                        href = await a.get_attribute("href") or ""
+                        full_link = (
+                            f"https://www.bayt.com{href}"
+                            if href.startswith("/")
+                            else href
+                        )
+                        company = (
+                            clean_text(await comp_el.inner_text())
+                            if comp_el
+                            else "Bayt Employer"
+                        )
+                        loc = (
+                            clean_text(await loc_el.inner_text())
+                            if loc_el
+                            else "Saudi Arabia"
+                        )
+                        if (
+                            is_relevant_title(title)
+                            and is_saudi_only_location(loc, title, require_explicit_ksa=True)
+                            and full_link
+                        ):
+                            results.append({
+                                "Date Found": datetime.now().strftime("%Y-%m-%d"),
+                                "Status": "New",
+                                "Source": "Bayt KSA",
+                                "Company": company,
+                                "Job Title": title,
+                                "Location": loc,
+                                "Apply Link": full_link,
+                            })
+            except Exception as e:
+                print(f"   -> Bayt '{query}' skipped ({e})")
+    finally:
+        await page.close()
     return results
 
 
-async def scrape_saudi_job_boards(page) -> list[dict]:
+async def scrape_saudi_job_boards(context) -> list[dict]:
     """Scan Saudi-focused job portals: Naukrigulf KSA, GulfTalent KSA, and Jadarat (Unified National Employment)."""
     results = []
     print("[4/5] Scanning Saudi Career Portals (Naukrigulf KSA, GulfTalent KSA, Jadarat)...")
@@ -944,8 +956,9 @@ async def scrape_saudi_job_boards(page) -> list[dict]:
 
     for board_name, board_url in board_urls:
         base_domain = "/".join(board_url.split("/")[:3])
+        page = await context.new_page()
         try:
-            await page.goto(board_url, wait_until="domcontentloaded", timeout=30000)
+            await page.goto(board_url, wait_until="domcontentloaded", timeout=35000)
             await page.wait_for_timeout(3500)
             anchors = await page.query_selector_all("a[href]")
             for a in anchors:
@@ -983,10 +996,12 @@ async def scrape_saudi_job_boards(page) -> list[dict]:
                     })
         except Exception as e:
             print(f"   -> {board_name} ({board_url}) skipped ({e})")
+        finally:
+            await page.close()
     return results
 
 
-async def scrape_direct_portals(page) -> list[dict]:
+async def scrape_direct_portals(context) -> list[dict]:
     results = []
     print(
         "[5/5] Scanning Saudi Research Centers, CROs & Biopharma Portals (Apply Buttons + Job Links)..."
@@ -995,10 +1010,11 @@ async def scrape_direct_portals(page) -> list[dict]:
         is_research_inst = portal.get("is_research_inst", False)
         require_explicit_ksa = portal.get("require_explicit_ksa", False)
         base_domain = "/".join(portal["url"].split("/")[:3])
+        page = await context.new_page()
         try:
             await page.goto(
                 portal["url"],
-                wait_until="networkidle" if is_research_inst else "domcontentloaded",
+                wait_until="domcontentloaded",
                 timeout=45000,
             )
             await page.wait_for_timeout(5500 if is_research_inst else 4000)
@@ -1117,6 +1133,8 @@ async def scrape_direct_portals(page) -> list[dict]:
                     })
         except Exception as e:
             print(f"   -> {portal['company']} skipped ({e})")
+        finally:
+            await page.close()
     return results
 
 
@@ -1128,7 +1146,10 @@ async def main():
     all_found = []
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(
+            headless=True,
+            args=["--disable-http2"],
+        )
         context = await browser.new_context(
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -1136,13 +1157,12 @@ async def main():
             ),
             viewport={"width": 1366, "height": 768},
         )
-        page = await context.new_page()
 
-        all_found.extend(await scrape_linkedin_ksa(page))
-        all_found.extend(await scrape_indeed_ksa(page))
-        all_found.extend(await scrape_bayt_ksa(page))
-        all_found.extend(await scrape_saudi_job_boards(page))
-        all_found.extend(await scrape_direct_portals(page))
+        all_found.extend(await scrape_linkedin_ksa(context))
+        all_found.extend(await scrape_indeed_ksa(context))
+        all_found.extend(await scrape_bayt_ksa(context))
+        all_found.extend(await scrape_saudi_job_boards(context))
+        all_found.extend(await scrape_direct_portals(context))
 
         await browser.close()
 
