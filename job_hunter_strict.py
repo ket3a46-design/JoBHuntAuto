@@ -602,13 +602,9 @@ def send_telegram_alert(new_jobs: list[dict]):
     ]
 
     header = (
-        f"🇸🇦 <b>KSA Pharma &amp; CRO Job Digest</b>
-"
-        f"📅 <code>{today}</code>  •  <b>{len(new_jobs)}</b> new role(s)
-"
-        f"━━━━━━━━━━━━━━━━━━━━
-
-"
+        f"🇸🇦 <b>KSA Pharma &amp; CRO Job Digest</b>\n"
+        f"📅 <code>{today}</code>  •  <b>{len(new_jobs)}</b> new role(s)\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n\n"
     )
 
     chunks = []
@@ -624,9 +620,7 @@ def send_telegram_alert(new_jobs: list[dict]):
             key=lambda j: (0 if "Direct" in str(j.get("Source", "")) else 1, str(j.get("Company", "")))
         )
 
-        section_header = f"📌 <b>{escape_html(track.upper())}</b> ({len(jobs_in_track)})
-
-"
+        section_header = f"📌 <b>{escape_html(track.upper())}</b> ({len(jobs_in_track)})\n\n"
         if len(current_msg) + len(section_header) > 3700:
             chunks.append(current_msg.rstrip())
             current_msg = section_header
@@ -650,21 +644,15 @@ def send_telegram_alert(new_jobs: list[dict]):
             )
 
             entry = (
-                f"<b>{counter}. {safe_title}</b>
-"
-                f"🏢 {safe_comp}  •  📍 {safe_loc}
-"
-                f"🏷 <i>{badge}</i>  |  {link_part}
-
-"
+                f"<b>{counter}. {safe_title}</b>\n"
+                f"🏢 {safe_comp}  •  📍 {safe_loc}\n"
+                f"🏷 <i>{badge}</i>  |  {link_part}\n\n"
             )
             counter += 1
 
             if len(current_msg) + len(entry) > 3800:
                 chunks.append(current_msg.rstrip())
-                current_msg = f"📌 <b>{escape_html(track.upper())} (cont.)</b>
-
-{entry}"
+                current_msg = f"📌 <b>{escape_html(track.upper())} (cont.)</b>\n\n{entry}"
             else:
                 current_msg += entry
 
@@ -765,8 +753,7 @@ def save_and_notify(new_records: list[dict]):
     save_seen_keys(existing_keys)
 
     if not unique_new:
-        print("
-[INFO] Scan complete. No brand-new Saudi Arabia postings found today.")
+        print("\n[INFO] Scan complete. No brand-new Saudi Arabia postings found today.")
         return
 
     df_new = pd.DataFrame(unique_new)
@@ -787,8 +774,7 @@ def save_and_notify(new_records: list[dict]):
         for col, width in widths.items():
             ws.column_dimensions[col].width = width
 
-    print(f"
-[SUCCESS] Added {len(unique_new)} NEW Saudi Arabia jobs to {EXCEL_FILE.resolve()}")
+    print(f"\n[SUCCESS] Added {len(unique_new)} NEW Saudi Arabia jobs to {EXCEL_FILE.resolve()}")
     send_telegram_alert(unique_new)
 
 
@@ -1025,7 +1011,7 @@ async def scrape_direct_portals(page) -> list[dict]:
                     const found = [];
                     const elements = document.querySelectorAll('a, button, [role="button"]');
                     for (const el of elements) {
-                        const txt = (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        const txt = (el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().toLowerCase();
                         if (!applyLabels.includes(txt)) continue;
 
                         const card = el.closest('li, tr, article, [class*="job"], [class*="card"], [class*="vacancy"], [class*="position"], [class*="item"]')
@@ -1035,7 +1021,7 @@ async def scrape_direct_portals(page) -> list[dict]:
 
                         const cardText = (card.innerText || '').trim();
                         const heading = card.querySelector('h1, h2, h3, h4, h5, strong, [class*="title"]');
-                        const headingText = heading ? heading.innerText.replace(/\s+/g, ' ').trim() : '';
+                        const headingText = heading ? heading.innerText.replace(/\\s+/g, ' ').trim() : '';
 
                         let href = el.getAttribute('href') || '';
                         if (!href) {
